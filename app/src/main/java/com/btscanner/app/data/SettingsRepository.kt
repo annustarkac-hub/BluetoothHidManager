@@ -29,6 +29,7 @@ class SettingsRepository(context: Context) {
         val BEEP = booleanPreferencesKey("beep")
         val VIBRATION = booleanPreferencesKey("vibration")
         val SCAN_MODE = stringPreferencesKey("scan_mode")
+        val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val LAST_DEVICE = stringPreferencesKey("last_connected_device_address")
     }
 
@@ -44,6 +45,7 @@ class SettingsRepository(context: Context) {
                 beepEnabled = p[Keys.BEEP] ?: d.beepEnabled,
                 vibrationEnabled = p[Keys.VIBRATION] ?: d.vibrationEnabled,
                 scanMode = p[Keys.SCAN_MODE]?.let { runCatching { ScanMode.valueOf(it) }.getOrNull() } ?: d.scanMode,
+                autoReconnect = p[Keys.AUTO_RECONNECT] ?: d.autoReconnect,
                 lastConnectedDeviceAddress = p[Keys.LAST_DEVICE]
             )
         }
@@ -55,5 +57,6 @@ class SettingsRepository(context: Context) {
     suspend fun setBeepEnabled(value: Boolean) = dataStore.edit { it[Keys.BEEP] = value }
     suspend fun setVibrationEnabled(value: Boolean) = dataStore.edit { it[Keys.VIBRATION] = value }
     suspend fun setScanMode(value: ScanMode) = dataStore.edit { it[Keys.SCAN_MODE] = value.name }
+    suspend fun setAutoReconnect(value: Boolean) = dataStore.edit { it[Keys.AUTO_RECONNECT] = value }
     suspend fun setLastConnectedDeviceAddress(address: String) = dataStore.edit { it[Keys.LAST_DEVICE] = address }
 }

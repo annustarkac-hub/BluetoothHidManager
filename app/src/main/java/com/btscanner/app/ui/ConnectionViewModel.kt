@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.btscanner.app.BtScannerApp
 import com.btscanner.app.bluetooth.HidConnectionState
+import com.btscanner.app.bluetooth.HidForegroundService
 import com.btscanner.app.bluetooth.HostDevice
 import com.btscanner.app.data.AppSettings
 import kotlinx.coroutines.channels.Channel
@@ -33,6 +34,8 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     val messages = _messages.receiveAsFlow()
 
     fun refresh() {
+        // (Re)start the foreground service: it may have been stopped from the notification.
+        HidForegroundService.start(getApplication())
         manager.start()
         manager.refreshBondedDevices()
     }

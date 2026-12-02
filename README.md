@@ -6,7 +6,15 @@ Windows / macOS / Linux PC — no PC software required. See `CLAUDE.md` and `doc
 ## Status
 - **Phase 1** – Project bootstrap, permissions gate ✅
 - **Phase 2** – Bluetooth HID keyboard engine + Connection screen ✅
-- Phase 3–5 – Scanner, History/Settings, Release (pending)
+- **Phase 3** – CameraX + ML Kit scanner, debounce, beep/vibrate, Continuous & Trigger modes ✅
+- **Phase 4** – History (last 50), Settings, Manual Send, Reconnect banner ✅
+- **Phase 5** – Auto-reconnect, offline-only permissions, R8 release build ✅
+- Hardware verification on real phone + PC: in progress
+
+## Release signing
+`./gradlew assembleRelease` signs with your own key when these environment variables are set:
+`BTSCANNER_KEYSTORE`, `BTSCANNER_KEYSTORE_PASSWORD`, `BTSCANNER_KEY_ALIAS`, `BTSCANNER_KEY_PASSWORD`.
+Otherwise it falls back to the local debug key (OK for sideloading, not for Play Store).
 
 ## Build
 Requires JDK 17+ and Android SDK (platform 35, build-tools 35.0.0).

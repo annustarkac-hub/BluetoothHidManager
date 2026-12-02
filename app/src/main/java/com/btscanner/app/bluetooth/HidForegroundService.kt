@@ -17,7 +17,9 @@ import androidx.lifecycle.lifecycleScope
 import com.btscanner.app.BtScannerApp
 import com.btscanner.app.MainActivity
 import com.btscanner.app.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +44,30 @@ class HidForegroundService : LifecycleService() {
             manager.state.collect { state ->
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, buildNotification(state))
+            }
+        }
+        lifecycleScope.launch {
+            // Auto-reconnect: whenever the HID app becomes Ready (startup, Bluetooth toggled
+            // back on, PC went to sleep), try the last PC once per Ready period.
+            var attemptedThisReady = false
+            manager.state.collect { state ->
+                when (state) {
+                    HidConnectionState.Ready -> if (!attemptedThisReady) {
+                        attemptedThisReady = true
+                        val s = app.settingsRepository.settings.first()
+                        val address = s.lastConnectedDeviceAddress
+                        if (s.autoReconnect && address != null && !manager.userDisconnected) {
+                            delay(AUTO_RECONNECT_DELAY_MS)
+                            if (manager.state.value == HidConnectionState.Ready && !manager.userDisconnected) {
+                                manager.connect(address)
+                            }
+                        }
+                    }
+                    is HidConnectionState.Connected,
+                    HidConnectionState.BluetoothOff,
+                    HidConnectionState.Idle -> attemptedThisReady = false
+                    else -> Unit
+                }
             }
         }
         lifecycleScope.launch {
@@ -134,6 +160,7 @@ class HidForegroundService : LifecycleService() {
         private const val TAG = "HidForegroundService"
         private const val CHANNEL_ID = "hid_session"
         private const val NOTIFICATION_ID = 1001
+        private const val AUTO_RECONNECT_DELAY_MS = 1_500L
         const val ACTION_DISCONNECT = "com.btscanner.app.action.DISCONNECT"
         const val ACTION_STOP = "com.btscanner.app.action.STOP"
 

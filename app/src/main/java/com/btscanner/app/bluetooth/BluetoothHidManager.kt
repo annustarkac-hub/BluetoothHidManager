@@ -62,6 +62,10 @@ class BluetoothHidManager(context: Context) {
     @Volatile private var isRegistered = false
     @Volatile private var proxyRequested = false
     @Volatile private var started = false
+
+    /** True after the user pressed Disconnect; auto-reconnect must respect that. */
+    @Volatile var userDisconnected = false
+        private set
     private var receiverRegistered = false
 
     private val typingEngine = HidTypingEngine { report -> sendRawReport(report) }
@@ -160,6 +164,7 @@ class BluetoothHidManager(context: Context) {
     }
 
     fun connect(device: BluetoothDevice): Boolean {
+        userDisconnected = false
         val hid = hidDevice ?: return false.also { start() }
         if (!hasConnectPermission()) {
             _state.value = HidConnectionState.MissingPermission
@@ -179,6 +184,7 @@ class BluetoothHidManager(context: Context) {
     }
 
     fun disconnect(): Boolean {
+        userDisconnected = true
         val hid = hidDevice ?: return false
         val host = hostDevice ?: hid.safeConnectedDevices().firstOrNull() ?: return false
         return try {

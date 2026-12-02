@@ -25,6 +25,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 100% offline: strip network permissions merged in by ML Kit's telemetry library.
+         The bundled barcode model never needs the network. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
     <application
         android:name=".BtScannerApp"
         android:allowBackup="true"

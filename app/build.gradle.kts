@@ -12,17 +12,30 @@ android {
         applicationId = "com.btscanner.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.1"
+        versionCode = 3
+        versionName = "1.0.0"
+    }
+
+    // Release signing: set BTSCANNER_KEYSTORE, BTSCANNER_KEYSTORE_PASSWORD, BTSCANNER_KEY_ALIAS
+    // and BTSCANNER_KEY_PASSWORD to sign with your own key. Without them the release APK is
+    // signed with the local debug key (fine for sideloading, not for Play Store).
+    val releaseKeystore = System.getenv("BTSCANNER_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("BTSCANNER_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BTSCANNER_KEY_ALIAS")
+                keyPassword = System.getenv("BTSCANNER_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // Shrunk build for sideloading. Signed with the local debug key until a
-            // real release keystore is configured in Phase 5.
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -39,6 +52,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
