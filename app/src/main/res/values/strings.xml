@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">BT Barcode Scanner</string>
+    <string name="notification_channel_name">Bluetooth keyboard session</string>
+    <string name="notification_channel_desc">Keeps the PC connection alive while scanning</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_stop">Stop</string>
+</resources>
