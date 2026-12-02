@@ -160,19 +160,19 @@ class ScreenshotTest {
     @Test fun launcherIcon() = captureRoboImage(out("10_launcher_icon")) {
         BtScannerTheme {
             Row(
-                Modifier.background(Color(0xFF2B2F36)).padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                Modifier.background(Color(0xFF2B2F36)).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Circle mask (Pixel)
-                Box(Modifier.size(160.dp).clip(CircleShape)) {
+                Box(Modifier.size(96.dp).clip(CircleShape)) {
                     val layer = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }
                     Image(painterResource(R.drawable.ic_launcher_background), null, layer)
                     Image(painterResource(R.drawable.ic_launcher_foreground), null, layer)
                 }
-                AppLogo(size = 160.dp) // squircle
+                AppLogo(size = 96.dp) // squircle
                 // Android 13 themed icon (monochrome layer tinted by the system)
-                Box(Modifier.size(160.dp).clip(CircleShape).background(Color(0xFFD3E3FD))) {
+                Box(Modifier.size(96.dp).clip(CircleShape).background(Color(0xFFD3E3FD))) {
                     Image(
                         painterResource(R.drawable.ic_launcher_monochrome), null,
                         Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f },
