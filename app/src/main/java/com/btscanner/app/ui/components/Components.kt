@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.btscanner.app.bluetooth.HidConnectionState
 import com.btscanner.app.ui.theme.BtTheme
@@ -351,7 +352,7 @@ fun SegmentedToggle(
         )
         Box(
             Modifier
-                .offset(x = offset)
+                .offset { IntOffset(offset.roundToPx(), 0) } // layout-phase only: no recomposition per frame
                 .width(segment)
                 .fillMaxHeight()
                 .clip(shape)

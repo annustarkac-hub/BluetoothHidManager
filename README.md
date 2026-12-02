@@ -9,6 +9,7 @@ Windows / macOS / Linux PC — no PC software required. See `CLAUDE.md` and `doc
 - **Phase 3** – CameraX + ML Kit scanner, debounce, beep/vibrate, Continuous & Trigger modes ✅
 - **Phase 4** – History (last 50), Settings, Manual Send, Reconnect banner ✅
 - **Phase 5** – Auto-reconnect, offline-only permissions, R8 release build ✅
+- **v1.1** – Premium dark-first UI: M3 design system (obsidian/slate + emerald), Material Symbols Rounded, frosted camera overlays, spring animations, new adaptive icon (incl. Android 13 themed) + splash ✅
 - Hardware verification on real phone + PC: in progress
 
 ## Release signing
@@ -21,6 +22,12 @@ Requires JDK 17+ and Android SDK (platform 35, build-tools 35.0.0).
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Screenshots
+Rendered on the JVM with Robolectric + Roborazzi (no device needed):
+```bash
+./gradlew testDebugUnitTest -Pscreenshots   # PNGs in screenshots/
 ```
 
 ## Hardware check (Phase 2)

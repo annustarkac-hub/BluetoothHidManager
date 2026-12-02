@@ -12,8 +12,8 @@ android {
         applicationId = "com.btscanner.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.1.0"
     }
 
     // Release signing: set BTSCANNER_KEYSTORE, BTSCANNER_KEYSTORE_PASSWORD, BTSCANNER_KEY_ALIAS
