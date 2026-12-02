@@ -56,11 +56,22 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // Screenshot tests (Robolectric + Roborazzi) are opt-in: ./gradlew testDebugUnitTest -Pscreenshots
+            if (project.hasProperty("screenshots")) {
+                test.systemProperty("roborazzi.test.record", "true")
+                test.systemProperty("roborazzi.output.dir", rootProject.file("screenshots").absolutePath)
+            } else {
+                test.exclude("**/screenshots/**")
+            }
+        }
     }
 }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -88,4 +99,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

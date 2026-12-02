@@ -1,17 +1,20 @@
 package com.btscanner.app.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,8 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -31,12 +34,14 @@ import androidx.navigation.compose.rememberNavController
 import com.btscanner.app.BtScannerApp
 import com.btscanner.app.bluetooth.HidConnectionState
 import com.btscanner.app.bluetooth.HidForegroundService
+import com.btscanner.app.ui.components.BtIcon
+import com.btscanner.app.ui.theme.BtTheme
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    SCANNER("scanner", "Scanner", Icons.Filled.QrCodeScanner),
-    CONNECT("connect", "Connect", Icons.Filled.Bluetooth),
-    HISTORY("history", "History", Icons.Filled.History),
-    SETTINGS("settings", "Settings", Icons.Filled.Settings)
+enum class Tab(val route: String, val label: String, val icon: BtIcon, val selectedIcon: BtIcon) {
+    SCANNER("scanner", "Scan", BtIcon.Scanner, BtIcon.ScannerFilled),
+    CONNECT("connect", "Connect", BtIcon.Bluetooth, BtIcon.BluetoothFilled),
+    HISTORY("history", "History", BtIcon.History, BtIcon.HistoryFilled),
+    SETTINGS("settings", "Settings", BtIcon.Tune, BtIcon.TuneFilled)
 }
 
 /**
@@ -52,7 +57,7 @@ fun AppNavigation() {
     }
 
     if (!permissionsOk) {
-        PermissionGateScreen(onGranted = { permissionsOk = true })
+        PermissionGateRoute(onGranted = { permissionsOk = true })
         return
     }
 
@@ -74,28 +79,49 @@ fun AppNavigation() {
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = currentRoute == tab.route,
-                        onClick = { go(tab.route) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.label) }
-                    )
-                }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.weight(1f)) {
+            NavHost(
+                navController,
+                startDestination = startRoute,
+                enterTransition = { fadeIn(tween(220)) },
+                exitTransition = { fadeOut(tween(160)) }
+            ) {
+                composable(Tab.SCANNER.route) { ScannerRoute(onOpenConnect = { go(Tab.CONNECT.route) }) }
+                composable(Tab.CONNECT.route) { ConnectionRoute() }
+                composable(Tab.HISTORY.route) { HistoryRoute() }
+                composable(Tab.SETTINGS.route) { SettingsRoute() }
             }
         }
-    ) { padding ->
-        // Only consume the bottom bar height: screens handle the status bar themselves
-        // (the scanner draws its camera preview edge-to-edge underneath it).
-        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-            NavHost(navController, startDestination = startRoute) {
-                composable(Tab.SCANNER.route) { ScannerScreen(onOpenConnect = { go(Tab.CONNECT.route) }) }
-                composable(Tab.CONNECT.route) { ConnectionScreen() }
-                composable(Tab.HISTORY.route) { HistoryScreen() }
-                composable(Tab.SETTINGS.route) { SettingsScreen() }
+        BtNavigationBar(currentRoute = currentRoute, onSelect = { go(it.route) })
+    }
+}
+
+@Composable
+fun BtNavigationBar(currentRoute: String?, onSelect: (Tab) -> Unit, windowInsets: WindowInsets? = null) {
+    Column {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(BtTheme.colors.hairline))
+        val insets = windowInsets ?: androidx.compose.material3.NavigationBarDefaults.windowInsets
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 0.dp,
+            windowInsets = insets
+        ) {
+            Tab.entries.forEach { tab ->
+                val selected = currentRoute == tab.route
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelect(tab) },
+                    icon = { Icon((if (selected) tab.selectedIcon else tab.icon).vector, contentDescription = null) },
+                    label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
             }
         }
     }

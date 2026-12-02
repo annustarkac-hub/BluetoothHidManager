@@ -130,7 +130,8 @@ class HidForegroundService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_scanner)
+            .setSmallIcon(R.drawable.ic_sym_barcode_scanner)
+            .setColor(getColor(R.color.emerald))
             .setContentTitle(getString(R.string.app_name))
             .setContentText(state.label())
             .setContentIntent(openApp)

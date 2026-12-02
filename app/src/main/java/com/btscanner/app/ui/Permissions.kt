@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.btscanner.app.ui.components.BtIcon
 
 /** Runtime permission split between API 28–30 and API 31+. */
 object AppPermissions {
@@ -32,6 +33,18 @@ object AppPermissions {
         } else {
             listOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
         }
+
+    data class Group(val icon: BtIcon, val title: String, val reason: String, val permissions: List<String>)
+
+    /** User-facing grouping of [required] for the permission screen. */
+    fun groups(): List<Group> = buildList {
+        val bt = required.filter { it.contains("BLUETOOTH") }
+        add(Group(BtIcon.Bluetooth, "Bluetooth", "Pair with your PC and type as a keyboard", bt))
+        add(Group(BtIcon.BarcodeScanner, "Camera", "Read barcodes — decoded on this phone", listOf(Manifest.permission.CAMERA)))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Group(BtIcon.Info, "Notifications", "Show connection status while you work", listOf(Manifest.permission.POST_NOTIFICATIONS)))
+        }
+    }
 
     fun missing(context: Context, permissions: List<String> = required): List<String> =
         permissions.filter {
