@@ -8,8 +8,10 @@ import com.btscanner.app.bluetooth.HidConnectionState
 import com.btscanner.app.bluetooth.HostDevice
 import com.btscanner.app.data.AppSettings
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,6 +25,9 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     val bondedDevices: StateFlow<List<HostDevice>> = manager.bondedDevices
     val settings: StateFlow<AppSettings> = app.settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    private val _isTyping = MutableStateFlow(false)
+    val isTyping: StateFlow<Boolean> = _isTyping.asStateFlow()
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
@@ -43,16 +48,24 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun testType() {
+        if (_isTyping.value) return
+        if (manager.state.value !is HidConnectionState.Connected) {
+            _messages.trySend("Not connected to PC")
+            return
+        }
+        _isTyping.value = true
         viewModelScope.launch {
-            if (!manager.state.value.let { it is HidConnectionState.Connected }) {
-                _messages.send("Not connected to PC")
-                return@launch
+            try {
+                val s = settings.value
+                val result = manager.sendText(TEST_TEXT, s.suffix, s.keystrokeDelayMs)
+                val retryNote = if (result.retries > 0) " (${result.retries} Bluetooth retries)" else ""
+                _messages.send(
+                    if (result.success) "Typed \"$TEST_TEXT\" on PC$retryNote"
+                    else "Typing failed — connection lost?$retryNote"
+                )
+            } finally {
+                _isTyping.value = false
             }
-            val s = settings.value
-            val result = manager.sendText(TEST_TEXT, s.suffix, s.keystrokeDelayMs)
-            _messages.send(
-                if (result.success) "Typed \"$TEST_TEXT\" on PC" else "Typing failed — connection lost?"
-            )
         }
     }
 

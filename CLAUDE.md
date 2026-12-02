@@ -18,9 +18,10 @@ Build a fast, reliable native Android app (Kotlin + Jetpack Compose) that turns 
 1. **HID Report Format:** Use the verified 63-byte Boot Keyboard descriptor in `reference/HidDescriptor.kt` (8-byte input report: `[modifier, 0x00, key1, 0x00, 0x00, 0x00, 0x00, 0x00]`, `REPORT_ID = 0`).
 2. **Key-Down + Key-Up Sequencing:** Every single character MUST be sent as:
    - Key-down report: `[modifier, 0, keyCode, 0, 0, 0, 0, 0]`
-   - Delay (`keystrokeDelayMs`, default `20L` ms)
-   - Key-up report: `[0, 0, 0, 0, 0, 0, 0, 0]`
-   - Delay (`keystrokeDelayMs`, default `20L` ms)
+   - Key-up report: `[0, 0, 0, 0, 0, 0, 0, 0]` sent **immediately** after key-down (no hold delay)
+   - Delay (`keystrokeDelayMs`, default `20L` ms) after key-up
+   - Retry `sendReport` when it returns `false` (never silently drop a report), send a warm-up all-zero report + ~80 ms wait when the link has been idle ≥1 s, and send the final all-zero release twice.
+   - *Why:* real-PC testing with a 20 ms hold between key-down and key-up gave doubled characters (`TTEST`), dropped characters and runaway auto-repeat (`TTTTT…`) whenever the Bluetooth link stalled. Do not reintroduce the hold. See `bluetooth/HidTypingEngine.kt`.
    All HID transmission MUST run sequentially on a single-threaded/mutex-protected background coroutine (`Dispatchers.IO`) so fast scans never interleave characters.
 3. **Full US-QWERTY ASCII Mapping:** Use `reference/HidKeyMapper.kt` so digits, lowercase, uppercase, Shift symbols (`@`, `#`, `-`, `_`, `/`, `:`, `?`, `=`, etc.), `Enter`, and `Tab` all type accurately.
 4. **Permissions Split:**

@@ -72,6 +72,7 @@ fun ConnectionScreen(viewModel: ConnectionViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val devices by viewModel.bondedDevices.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isTyping by viewModel.isTyping.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
 
@@ -185,12 +186,12 @@ fun ConnectionScreen(viewModel: ConnectionViewModel = viewModel()) {
             item {
                 OutlinedButton(
                     onClick = { viewModel.testType() },
-                    enabled = connectedAddress != null,
+                    enabled = connectedAddress != null && !isTyping,
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
                     Icon(Icons.Filled.Keyboard, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Test Type to PC  (\"${ConnectionViewModel.TEST_TEXT}\")")
+                    Text(if (isTyping) "Typing..." else "Test Type to PC  (\"${ConnectionViewModel.TEST_TEXT}\")")
                 }
             }
 

@@ -28,9 +28,9 @@ To prevent dropped or doubled characters on Windows, macOS, and slower billing a
 2. For each character in `text`:
    - Look up `HidKeyMapper.mapChar(ch)`. If unsupported (e.g., non-ASCII emoji), skip safely without crashing.
    - Send Key-Down: `byteArrayOf(mapping.modifier, 0, mapping.keyCode, 0, 0, 0, 0, 0)`
+   - Send Key-Up immediately: `byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0)` (no hold delay — a hold lets Bluetooth stalls trigger PC auto-repeat)
    - `delay(keystrokeDelayMs)` (default `20L`, configurable `10L..60L`)
-   - Send Key-Up: `byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0)`
-   - `delay(keystrokeDelayMs)`
+   - Retry any `sendReport` that returns `false`; after ≥1 s idle, send a warm-up all-zero report and wait ~80 ms first.
 3. After the string finishes, send configured suffix:
    - `SuffixType.ENTER` -> KeyCode `0x28` (default)
    - `SuffixType.TAB` -> KeyCode `0x2B`
