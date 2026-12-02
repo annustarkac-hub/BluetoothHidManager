@@ -18,43 +18,98 @@ import org.junit.Test
 class HidTypingEngineTest {
 
     private val zero = HidDescriptor.EMPTY_REPORT.toList()
-    private fun down(mod: Int, key: Int) = listOf<Byte>(mod.toByte(), 0, key.toByte(), 0, 0, 0, 0, 0)
+    private fun st(mod: Int, key: Int) = listOf<Byte>(mod.toByte(), 0, key.toByte(), 0, 0, 0, 0, 0)
 
-    /** Engine on the test scheduler's virtual clock. */
-    private fun TestScope.engine(
-        warmUpMs: Long = HidTypingEngine.DEFAULT_WARM_UP_MS,
-        sink: (ByteArray) -> Boolean
-    ) = HidTypingEngine(warmUpMs = warmUpMs, clockMs = { currentTime }, sendReport = sink)
+    private fun TestScope.engine(warmUpMs: Long = HidTypingEngine.DEFAULT_WARM_UP_MS, sink: (ByteArray) -> Boolean) =
+        HidTypingEngine(warmUpMs = warmUpMs, clockMs = { currentTime }, sendReport = sink)
 
-    @Test fun warmUpThenDownUpPairsThenSuffixThenDoubleRelease() = runTest {
-        val sent = mutableListOf<List<Byte>>()
-        val engine = engine { sent += it.toList(); true }
-
-        val result = engine.type("A1", SuffixType.ENTER, 20L)
-
-        assertTrue(result.success)
-        assertEquals(2, result.typedChars)
-        assertEquals(0, result.retries)
-        val expected = listOf(
-            zero,                          // warm-up
-            down(0x02, 0x04), zero,        // 'A' (Shift + a)
-            down(0x00, 0x1E), zero,        // '1'
-            down(0x00, 0x28), zero,        // Enter
-            zero, zero                     // guaranteed release x2
-        )
-        assertEquals(expected, sent)
-        // warm-up 80 + 3 strokes * 20ms gap + trailing 30
-        assertEquals(80L + 60L + 30L, currentTime)
+    /**
+     * Simulates how a host OS turns the report stream into typed text: a character is produced
+     * whenever a key appears in a report that wasn't in the previous one. Duplicated reports
+     * therefore never produce extra characters.
+     */
+    private fun hostTyped(reports: List<List<Byte>>): String {
+        val reverse = buildMap {
+            for (c in (0x20..0x7E).map { it.toChar() } + '\n' + '\t') {
+                HidKeyMapper.mapChar(c)?.let { putIfAbsent(it.modifier to it.keyCode, c) }
+            }
+        }
+        val sb = StringBuilder()
+        var prevKey: Byte = 0
+        for (r in reports) {
+            val mod = r[0]; val key = r[2]
+            if (key != 0.toByte() && key != prevKey) sb.append(reverse[mod to key] ?: '?')
+            prevKey = key
+        }
+        return sb.toString()
     }
 
-    @Test fun keyUpFollowsKeyDownImmediately() = runTest {
+    @Test fun barcodeUsesStateTransitionsAndFewReports() = runTest {
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine { sent += it.toList(); true }
+        val r = engine.type("8906006435773", SuffixType.ENTER, 20L)
+        assertTrue(r.success)
+        assertEquals(13, r.typedChars)
+        assertEquals("8906006435773\n", hostTyped(sent))
+        // warm-up + 13 chars + 2 releases for "00"/"77" + Enter + 3 final releases
+        assertEquals(1 + 13 + 2 + 1 + 3, sent.size)
+        assertEquals(20, r.reportsSent)
+    }
+
+    @Test fun differentKeysTransitionDirectly() = runTest {
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine(warmUpMs = 0) { sent += it.toList(); true }
+        engine.type("89", SuffixType.NONE)
+        assertEquals(listOf(zero, st(0, 0x25), st(0, 0x26), zero, zero, zero), sent)
+    }
+
+    @Test fun repeatedKeyIsReleasedInBetween() = runTest {
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine(warmUpMs = 0) { sent += it.toList(); true }
+        engine.type("00", SuffixType.NONE)
+        assertEquals(listOf(zero, st(0, 0x27), zero, st(0, 0x27), zero, zero, zero), sent)
+    }
+
+    @Test fun shiftIsPressedAloneAndReleasedBeforeUnshiftedKey() = runTest {
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine(warmUpMs = 0) { sent += it.toList(); true }
+        engine.type("A!1a", SuffixType.NONE)
+        assertEquals(
+            listOf(
+                zero,
+                st(2, 0), st(2, 0x04),        // Shift, then Shift+A
+                st(2, 0x1E),                  // '!' = Shift+1 (same modifier, different key)
+                zero, st(0, 0x1E),            // '1': Shift must be released first
+                st(0, 0x04),                  // 'a'
+                zero, zero, zero
+            ),
+            sent
+        )
+        assertEquals("A!1a", hostTyped(sent))
+    }
+
+    @Test fun everyPrintableCharacterRoundTrips() = runTest {
+        val all = (0x20..0x7E).map { it.toChar() }.joinToString("")
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine(warmUpMs = 0) { sent += it.toList(); true }
+        engine.type(all + all.reversed() + "aaAA11!!", SuffixType.TAB)
+        assertEquals(all + all.reversed() + "aaAA11!!\t", hostTyped(sent))
+    }
+
+    @Test fun duplicatedReportsNeverAddCharacters() = runTest {
+        val sent = mutableListOf<List<Byte>>()
+        // Simulate a link that delivers every report twice.
+        val engine = engine { sent += it.toList(); sent += it.toList(); true }
+        engine.type("8906006435773", SuffixType.ENTER)
+        assertEquals("8906006435773\n", hostTyped(sent))
+    }
+
+    @Test fun reportsAreEvenlyPaced() = runTest {
         val times = mutableListOf<Long>()
         val engine = engine(warmUpMs = 0) { times += currentTime; true }
-        engine.type("ab", SuffixType.NONE, 40L)
-        // [warm-up, a-down, a-up, b-down, b-up, rel, rel]
-        assertEquals(times[1], times[2]) // no hold between down and up
-        assertEquals(times[3], times[4])
-        assertEquals(40L, times[3] - times[2]) // gap comes after key-up
+        engine.type("1234", SuffixType.NONE, 25L)
+        val gaps = times.zipWithNext { a, b -> b - a }
+        assertTrue("gaps=$gaps", gaps.all { it == 25L })
     }
 
     @Test fun warmUpOnlyAfterIdle() = runTest {
@@ -67,53 +122,46 @@ class HidTypingEngineTest {
         assertEquals(first - 1, sent.size)
         sent.clear()
         advanceTimeBy(HidTypingEngine.DEFAULT_IDLE_BEFORE_WARM_UP_MS)
-        engine.type("a", SuffixType.NONE) // idle again -> warm-up
+        engine.type("a", SuffixType.NONE)
         assertEquals(first, sent.size)
     }
 
-    @Test fun suffixTabAndNone() = runTest {
-        val sent = mutableListOf<ByteArray>()
-        val engine = engine { sent += it; true }
-        engine.type("x", SuffixType.TAB)
-        assertEquals(0x2B.toByte(), sent[3][2])
-        sent.clear()
-        engine.type("x", SuffixType.NONE)
-        assertEquals(4, sent.size) // down, up, release, release
-    }
-
     @Test fun unsupportedCharsAreSkipped() = runTest {
-        val sent = mutableListOf<ByteArray>()
-        val engine = engine { sent += it; true }
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine { sent += it.toList(); true }
         val r = engine.type("a€b", SuffixType.NONE)
         assertEquals(2, r.typedChars)
         assertEquals(1, r.skippedChars)
-        assertEquals(1 + 4 + 2, sent.size)
+        assertEquals("ab", hostTyped(sent))
     }
 
     @Test fun delayIsClampedToSafeRange() = runTest {
-        val engine = engine(warmUpMs = 0) { true }
-        engine.type("a", SuffixType.NONE, keystrokeDelayMs = 1L)
-        assertEquals(10L + HidTypingEngine.TRAILING_RELEASE_DELAY_MS, currentTime)
+        val times = mutableListOf<Long>()
+        val engine = engine(warmUpMs = 0) { times += currentTime; true }
+        engine.type("ab", SuffixType.NONE, keystrokeDelayMs = 1L)
+        assertEquals(HidTypingEngine.MIN_KEYSTROKE_DELAY_MS, times[2] - times[1])
     }
 
     @Test fun busyStackIsRetriedNotDropped() = runTest {
         var calls = 0
         val sent = mutableListOf<List<Byte>>()
-        // Every 3rd call fails once.
         val engine = engine { calls++; if (calls % 3 == 0) false else { sent += it.toList(); true } }
-        val r = engine.type("abc", SuffixType.ENTER)
+        val r = engine.type("8906006435773", SuffixType.ENTER)
         assertTrue(r.success)
-        assertEquals(3, r.typedChars)
         assertTrue(r.retries > 0)
-        val keys = sent.filter { it != zero }.map { it[2] }
-        assertEquals(listOf<Byte>(0x04, 0x05, 0x06, 0x28), keys)
+        assertEquals("8906006435773\n", hostTyped(sent))
     }
 
     @Test fun persistentFailureStopsAndStillTriesToRelease() = runTest {
         var calls = 0
         val sent = mutableListOf<List<Byte>>()
-        // Works for warm-up + 'a', then the link dies for good.
-        val engine = engine { calls++; if (calls <= 3) { sent += it.toList(); true } else false }
+        // Works for warm-up + 'a', then the link dies for good, then recovers for the release.
+        val engine = engine {
+            calls++
+            val ok = calls <= 2 || calls > 2 + HidTypingEngine.ATTEMPTS
+            if (ok) sent += it.toList()
+            ok
+        }
         val r = engine.type("abc", SuffixType.ENTER)
         assertFalse(r.success)
         assertEquals(1, r.typedChars)
@@ -121,24 +169,23 @@ class HidTypingEngineTest {
     }
 
     @Test fun concurrentCallsNeverInterleave() = runTest {
-        val sent = mutableListOf<Byte>()
-        val engine = engine { sent += it[2]; true }
-        val a = async { engine.type("aaaa", SuffixType.NONE) }
-        val b = async { engine.type("bbbb", SuffixType.NONE) }
+        val sent = mutableListOf<List<Byte>>()
+        val engine = engine { sent += it.toList(); true }
+        val a = async { engine.type("1111", SuffixType.ENTER) }
+        val b = async { engine.type("2222", SuffixType.ENTER) }
         a.await(); b.await()
-        val keys = sent.filter { it != 0.toByte() }
-        assertEquals(List(4) { 0x04.toByte() } + List(4) { 0x05.toByte() }, keys)
+        assertEquals("1111\n2222\n", hostTyped(sent))
     }
 
-    @Test fun cancellationAlwaysSendsReleaseReport() = runTest {
+    @Test fun cancellationAlwaysEndsReleased() = runTest {
         val sent = mutableListOf<List<Byte>>()
         val engine = engine(warmUpMs = 0) { sent += it.toList(); true }
         val job = launch { engine.type("abcdef", SuffixType.ENTER) }
         runCurrent()
-        advanceTimeBy(10L) // inside the gap after 'a'
+        advanceTimeBy(30L) // mid-string
         job.cancel()
         job.join()
-        assertEquals(down(0, 0x04), sent[1])
-        assertEquals(zero, sent.last())
+        assertEquals(st(0, 0x04), sent[1])
+        assertEquals(List(HidTypingEngine.FINAL_RELEASES) { zero }, sent.takeLast(HidTypingEngine.FINAL_RELEASES))
     }
 }

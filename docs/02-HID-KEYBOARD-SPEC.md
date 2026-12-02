@@ -25,17 +25,18 @@ Every keystroke report sent via `sendReport(hostDevice, 0, report)` is strictly 
 ## 4. Transmission State Machine & Timing
 To prevent dropped or doubled characters on Windows, macOS, and slower billing apps (Tally, legacy ERP, browser POS):
 1. Guard `sendText(text: String, suffix: SuffixType)` with a `kotlinx.coroutines.sync.Mutex` so concurrent scans queue cleanly instead of garbling reports.
-2. For each character in `text`:
+2. For each character in `text` (state transitions — one report per character):
    - Look up `HidKeyMapper.mapChar(ch)`. If unsupported (e.g., non-ASCII emoji), skip safely without crashing.
-   - Send Key-Down: `byteArrayOf(mapping.modifier, 0, mapping.keyCode, 0, 0, 0, 0, 0)`
-   - Send Key-Up immediately: `byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0)` (no hold delay — a hold lets Bluetooth stalls trigger PC auto-repeat)
-   - `delay(keystrokeDelayMs)` (default `20L`, configurable `10L..60L`)
-   - Retry any `sendReport` that returns `false`; after ≥1 s idle, send a warm-up all-zero report and wait ~80 ms first.
+   - If the previous report held the same key, or the Shift state changes, first send the all-zero report.
+   - If Shift is needed and not already held, send `[0x02, 0, 0, …]` (Shift alone).
+   - Send `byteArrayOf(mapping.modifier, 0, mapping.keyCode, 0, 0, 0, 0, 0)`.
+   - `delay(keystrokeDelayMs)` after every report (default `20L`, configurable `10L..60L`); retry any `sendReport` that returns `false`.
+   - After ≥1 s idle, start with a warm-up all-zero report and wait ~80 ms.
 3. After the string finishes, send configured suffix:
    - `SuffixType.ENTER` -> KeyCode `0x28` (default)
    - `SuffixType.TAB` -> KeyCode `0x2B`
    - `SuffixType.NONE` -> No extra key
-4. Always send a final all-zero Key-Up report inside a `finally` block so a modifier/key is NEVER stuck down on the PC if a coroutine cancels or disconnects mid-transmission.
+4. Always send the final all-zero report (3 times) inside a `finally` block so a modifier/key is NEVER stuck down on the PC if a coroutine cancels or disconnects mid-transmission.
 
 ## 5. Pairing & Connection UX Flow
 1. On `ConnectionScreen`, show:

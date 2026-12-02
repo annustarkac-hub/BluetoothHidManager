@@ -8,29 +8,32 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Converts text into a strictly sequential stream of 8-byte HID keyboard reports.
+ * Turns text into a paced stream of 8-byte HID keyboard reports.
  *
- * Reliability measures (learned from real-PC testing, where a 20 ms key-down hold
- * produced doubled characters, dropped characters and runaway auto-repeat whenever
- * the Bluetooth link stalled):
+ * ## Why "state transitions" instead of key-down/key-up per character
+ * A HID input report is the *complete keyboard state* ("these keys are down now"), not an
+ * event. Real-PC testing showed that Android's Bluetooth stack silently drops reports when
+ * they are queued faster than the link drains (e.g. while the PC keeps the link in sniff
+ * mode). With down/up pairs, a lost key-up leaves the key held → doubled characters and
+ * runaway auto-repeat (`8906600644357773`, `…7777777…`), and a lost Enter merges scans.
  *
- *  1. **Short key hold.** Key-up is sent right after key-down ([keyHoldMs], default 0),
- *     and the configurable [type] `keystrokeDelayMs` gap comes *after* key-up. Any
- *     radio stall then delays down+up together instead of leaving the key "held" on
- *     the PC long enough to trigger OS auto-repeat.
- *  2. **Retries.** `sendReport` can return false while the Bluetooth stack is busy;
- *     each report is retried instead of being silently lost. Key-up retries harder.
- *  3. **Link warm-up.** After the link has been idle, a leading all-zero report is sent
- *     and we wait [warmUpMs] so the link leaves power-save (sniff) mode before the
- *     first real character.
- *  4. **Guaranteed release.** An all-zero report is always sent in `finally`, and a
- *     second one shortly after, so a lost key-up can never leave a key stuck.
+ * So each character is sent as a single state change:
+ *  - `[8] → [9]` releases 8 and presses 9 in one report (standard n-key behaviour);
+ *  - an all-zero report is inserted only when the *same* key repeats (`"00"`, `"77"`) or the
+ *    Shift state changes (modifier is pressed on its own first, so `!` never becomes `1`).
+ * That roughly halves the number of reports for a barcode, so the stack's queue stays short,
+ * and every report is idempotent: a duplicate or retried report can never add a character.
  *
- * A [Mutex] guarantees that concurrent callers queue instead of interleaving.
+ * Other measures:
+ *  - Reports are evenly paced by `keystrokeDelayMs` (no bursts).
+ *  - `sendReport` returning false is retried (safe — reports are idempotent).
+ *  - After ≥1 s idle, a warm-up all-zero report + [warmUpMs] wait lets the link leave sniff mode.
+ *  - The final release is sent [FINAL_RELEASES] times, also from `finally`, so nothing stays stuck.
+ *  - A [Mutex] guarantees concurrent callers queue instead of interleaving.
+ *
  * The transport is abstracted as [sendReport] so this class is unit-testable on the JVM.
  */
 class HidTypingEngine(
-    private val keyHoldMs: Long = DEFAULT_KEY_HOLD_MS,
     private val warmUpMs: Long = DEFAULT_WARM_UP_MS,
     private val idleBeforeWarmUpMs: Long = DEFAULT_IDLE_BEFORE_WARM_UP_MS,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -43,8 +46,17 @@ class HidTypingEngine(
         val typedChars: Int,
         val skippedChars: Int,
         val success: Boolean,
-        val retries: Int = 0
+        val retries: Int = 0,
+        val reportsSent: Int = 0
     )
+
+    /** Keyboard state as last reported to the host. */
+    private data class State(val modifier: Byte, val keyCode: Byte) {
+        fun toReport() = HidKeyMapper.KeyStroke(modifier, keyCode).toReport()
+        companion object {
+            val RELEASED = State(0, 0)
+        }
+    }
 
     suspend fun type(
         text: String,
@@ -54,31 +66,43 @@ class HidTypingEngine(
         val gapMs = keystrokeDelayMs.coerceIn(MIN_KEYSTROKE_DELAY_MS, MAX_KEYSTROKE_DELAY_MS)
         var typed = 0
         var skipped = 0
-        var ok = true
         var retries = 0
+        var sent = 0
+        var ok = true
+        var current = State.RELEASED
 
-        suspend fun send(report: ByteArray, attempts: Int): Boolean {
-            repeat(attempts) { i ->
-                if (sendReport(report.copyOf())) return true
+        suspend fun emit(state: State, attempts: Int = ATTEMPTS): Boolean {
+            val report = state.toReport()
+            for (i in 0 until attempts) {
+                if (sendReport(report.copyOf())) {
+                    sent++
+                    current = state
+                    delay(gapMs)
+                    return true
+                }
                 retries++
                 delay(RETRY_BACKOFF_MS * (i + 1).coerceAtMost(4))
             }
             return false
         }
 
-        suspend fun pressAndRelease(stroke: HidKeyMapper.KeyStroke): Boolean {
-            if (!send(stroke.toReport(), KEY_DOWN_ATTEMPTS)) return false
-            if (keyHoldMs > 0) delay(keyHoldMs)
-            if (!send(HidDescriptor.EMPTY_REPORT, KEY_UP_ATTEMPTS)) return false
-            delay(gapMs)
-            return true
+        suspend fun press(stroke: HidKeyMapper.KeyStroke): Boolean {
+            val target = State(stroke.modifier, stroke.keyCode)
+            val c = current
+            val mustRelease = (c.keyCode != 0.toByte() && (c.keyCode == target.keyCode || c.modifier != target.modifier)) ||
+                (c.keyCode == 0.toByte() && c.modifier != 0.toByte() && c.modifier != target.modifier)
+            if (mustRelease && !emit(State.RELEASED)) return false
+            if (target.modifier != 0.toByte() && current.modifier != target.modifier) {
+                if (!emit(State(target.modifier, 0))) return false // press Shift on its own first
+            }
+            return emit(target)
         }
 
         try {
             val last = lastActivityMs
             if (last == null || clockMs() - last >= idleBeforeWarmUpMs) {
                 // Wake the link out of sniff mode with a harmless no-key report.
-                ok = send(HidDescriptor.EMPTY_REPORT, KEY_UP_ATTEMPTS)
+                ok = emit(State.RELEASED)
                 if (ok) delay(warmUpMs)
             }
             if (ok) {
@@ -88,7 +112,7 @@ class HidTypingEngine(
                         skipped++
                         continue
                     }
-                    if (!pressAndRelease(stroke)) {
+                    if (!press(stroke)) {
                         ok = false
                         break
                     }
@@ -101,18 +125,17 @@ class HidTypingEngine(
                     SuffixType.TAB -> HidKeyMapper.tabKey()
                     SuffixType.NONE -> null
                 }
-                if (suffixStroke != null) ok = pressAndRelease(suffixStroke)
+                if (suffixStroke != null) ok = press(suffixStroke)
             }
         } finally {
             // Never leave a key/modifier held down, even on failure or cancellation.
+            // Repeated on purpose: a single dropped release would trigger PC auto-repeat.
             withContext(NonCancellable) {
-                send(HidDescriptor.EMPTY_REPORT, KEY_UP_ATTEMPTS)
-                delay(TRAILING_RELEASE_DELAY_MS)
-                send(HidDescriptor.EMPTY_REPORT, KEY_UP_ATTEMPTS)
+                repeat(FINAL_RELEASES) { emit(State.RELEASED) }
                 lastActivityMs = clockMs()
             }
         }
-        Result(typedChars = typed, skippedChars = skipped, success = ok, retries = retries)
+        Result(typedChars = typed, skippedChars = skipped, success = ok, retries = retries, reportsSent = sent)
     }
 
     companion object {
@@ -120,13 +143,11 @@ class HidTypingEngine(
         const val MIN_KEYSTROKE_DELAY_MS = 10L
         const val MAX_KEYSTROKE_DELAY_MS = 60L
 
-        const val DEFAULT_KEY_HOLD_MS = 0L
         const val DEFAULT_WARM_UP_MS = 80L
         const val DEFAULT_IDLE_BEFORE_WARM_UP_MS = 1_000L
-        const val TRAILING_RELEASE_DELAY_MS = 30L
+        const val FINAL_RELEASES = 3
 
-        const val KEY_DOWN_ATTEMPTS = 5
-        const val KEY_UP_ATTEMPTS = 20
+        const val ATTEMPTS = 10
         const val RETRY_BACKOFF_MS = 5L
     }
 }

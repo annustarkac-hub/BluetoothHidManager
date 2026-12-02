@@ -16,12 +16,11 @@ Build a fast, reliable native Android app (Kotlin + Jetpack Compose) that turns 
 
 ## Hard Technical Rules
 1. **HID Report Format:** Use the verified 63-byte Boot Keyboard descriptor in `reference/HidDescriptor.kt` (8-byte input report: `[modifier, 0x00, key1, 0x00, 0x00, 0x00, 0x00, 0x00]`, `REPORT_ID = 0`).
-2. **Key-Down + Key-Up Sequencing:** Every single character MUST be sent as:
-   - Key-down report: `[modifier, 0, keyCode, 0, 0, 0, 0, 0]`
-   - Key-up report: `[0, 0, 0, 0, 0, 0, 0, 0]` sent **immediately** after key-down (no hold delay)
-   - Delay (`keystrokeDelayMs`, default `20L` ms) after key-up
-   - Retry `sendReport` when it returns `false` (never silently drop a report), send a warm-up all-zero report + ~80 ms wait when the link has been idle ≥1 s, and send the final all-zero release twice.
-   - *Why:* real-PC testing with a 20 ms hold between key-down and key-up gave doubled characters (`TTEST`), dropped characters and runaway auto-repeat (`TTTTT…`) whenever the Bluetooth link stalled. Do not reintroduce the hold. See `bluetooth/HidTypingEngine.kt`.
+2. **State-Transition Typing (see `bluetooth/HidTypingEngine.kt`):** A HID report is the full keyboard state, so each character is ONE report:
+   - Different consecutive keys transition directly: `[8] → [9]` (releases 8, presses 9).
+   - Insert an all-zero report only when the same key repeats (`"00"`) or the Shift state changes; when Shift is needed, send Shift alone first, then Shift+key.
+   - Pace every report evenly by `keystrokeDelayMs` (default `20L` ms, 10–60), retry `sendReport` on `false` (safe: reports are idempotent), warm-up all-zero report + ~80 ms after ≥1 s idle, and send the final all-zero release 3 times (also in `finally`).
+   - *Why:* real-PC testing showed Android silently drops HID reports when they queue faster than the link drains. Down/up pairs then produced doubled characters, runaway auto-repeat and merged scans. Transitions halve the report count and make duplicates harmless. Do not go back to per-character down/up pairs.
    All HID transmission MUST run sequentially on a single-threaded/mutex-protected background coroutine (`Dispatchers.IO`) so fast scans never interleave characters.
 3. **Full US-QWERTY ASCII Mapping:** Use `reference/HidKeyMapper.kt` so digits, lowercase, uppercase, Shift symbols (`@`, `#`, `-`, `_`, `/`, `:`, `?`, `=`, etc.), `Enter`, and `Tab` all type accurately.
 4. **Permissions Split:**
